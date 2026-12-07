@@ -155,3 +155,11 @@ Todas las modificaciones notables de este proyecto serán documentadas en este a
 - Se modificó el pipeline CI/CD para diferenciar las validaciones de seguridad críticas y de alta severidad mediante Snyk, incorporando un mecanismo de control para permitir o bloquear fallas no críticas.
 
 - Se ajustó el manejo de errores en las etapas de pruebas, seguridad y despliegue para impedir la publicación de versiones cuando se producen fallas críticas.
+
+## - 2026-12-07
+
+### Cambiado
+
+- Se actualizó el pipeline CI/CD para construir y publicar imágenes Docker en Amazon ECR y desplegar la aplicación en Amazon EKS.
+
+- Se eliminó la capacidad del pipeline CI/CD para realizar despliegues en el entorno EC2.

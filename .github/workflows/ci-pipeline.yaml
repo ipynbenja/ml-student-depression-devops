@@ -1,4 +1,3 @@
-
 name: Student Depression CI/CD
 
 on:
@@ -13,6 +12,9 @@ on:
       - main
     paths-ignore:
       - "**/*.md"
+
+permissions:
+  contents: read
 
 jobs:
 
@@ -100,33 +102,32 @@ jobs:
           print(f"Cobertura obtenida: {coverage:.2f}%")
           PY
 
+      # CONFIGURAR AWS PARA PUBLICAR COBERTURA
+      - name: Configurar credenciales AWS
+        if: always() && steps.coverage.outputs.value != ''
+        continue-on-error: ${{ vars.ALLOW_NONCRITICAL_FAILURES == 'true' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
       # PUBLICAR COBERTURA EN CLOUDWATCH
       - name: Enviar cobertura a CloudWatch
         if: always() && steps.coverage.outputs.value != ''
-        continue-on-error:  ${{ vars.ALLOW_NONCRITICAL_FAILURES == 'true' }}
-        uses: appleboy/ssh-action@v1.0.3
+        continue-on-error: ${{ vars.ALLOW_NONCRITICAL_FAILURES == 'true' }}
         env:
           COVERAGE: ${{ steps.coverage.outputs.value }}
-        with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          port: 22
-          command_timeout: 2m
-          envs: COVERAGE
-          script: |
-            set -eu
+        run: |
+          aws cloudwatch put-metric-data \
+            --namespace "StudentDepression/CI-CD" \
+            --metric-name "TestCoverage" \
+            --value "$COVERAGE" \
+            --unit Percent \
+            --region us-east-1
 
-            echo "Publicando cobertura: ${COVERAGE}%"
-
-            aws cloudwatch put-metric-data \
-              --namespace "StudentDepression/CI-CD" \
-              --metric-name "TestCoverage" \
-              --value "$COVERAGE" \
-              --unit Percent \
-              --region us-east-1
-
-            echo "Cobertura publicada correctamente"
+          echo "Cobertura publicada: ${COVERAGE}%"
 
       # ANALISIS DE CODIGO CON SONARCLOUD
       - name: Escaneo con SonarCloud
@@ -162,7 +163,7 @@ jobs:
         run: |
           python -m pip install --only-binary :all: -r requirements.txt
 
-      - name: Snyk Python - Bloquear vulnerabilidades críticas
+      - name: Snyk Python - Bloquear vulnerabilidades criticas
         uses: snyk/actions/python-3.12@master
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -182,7 +183,7 @@ jobs:
       - name: Construir imagen Docker para escaneo con Snyk
         run: docker build -t ml-student-depression:latest .
 
-      - name: Snyk Docker - Bloquear vulnerabilidades críticas
+      - name: Snyk Docker - Bloquear vulnerabilidades criticas
         uses: snyk/actions/docker@master
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -199,98 +200,85 @@ jobs:
           image: ml-student-depression:latest
           args: --severity-threshold=high
 
-  # DESPLIEGUE A EC2
+  # DESPLIEGUE A EKS
   deploy:
-    name: Deploy a EC2
-    runs-on: ubuntu-latest
+    name: Deploy en Amazon EKS
     needs: [test, security]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
-    if: ${{ success() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
 
     concurrency:
-      group: student-depression-ec2-deploy
+      group: student-depression-eks-deploy
       cancel-in-progress: false
 
     steps:
-      - name: Deploy a EC2 via SSH
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          BRANCH: ${{ github.ref_name }}
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          host: ${{ secrets.EC2_HOST }}
-          username: ${{ secrets.EC2_USER }}
-          key: ${{ secrets.EC2_SSH_KEY }}
-          port: 22
-          command_timeout: 15m
-          envs: BRANCH
-          script: |
-            set -eu
-            START_TIME=$(date +%s)
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
 
-            echo "Deploy iniciado para la rama: $BRANCH"
+      - name: Verificar cluster EKS
+        run: |
+          aws eks describe-cluster \
+            --name eks-devops-1 \
+            --region us-east-1 \
+            --query 'cluster.status' \
+            --output text
 
-            APP_DIR="$HOME/ml-student-depression-devops"
-            REPO_URL="https://github.com/ipynbenja/ml-student-depression-devops.git"
+      - name: Iniciar sesion en Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
 
-            if [ ! -d "$APP_DIR/.git" ]; then
-              git clone --branch "$BRANCH" "$REPO_URL" "$APP_DIR"
-            fi
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-            cd "$APP_DIR"
+      - name: Construir y publicar imagen en ECR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            568540495454.dkr.ecr.us-east-1.amazonaws.com/ecr-devops-1:${{ github.sha }}
+            568540495454.dkr.ecr.us-east-1.amazonaws.com/ecr-devops-1:latest
 
-            git fetch origin "$BRANCH"
-            git checkout -B "$BRANCH" "origin/$BRANCH"
-            git reset --hard "origin/$BRANCH"
+      - name: Configurar kubectl
+        run: |
+          aws eks update-kubeconfig \
+            --region us-east-1 \
+            --name eks-devops-1
 
-            echo "Verificando Docker y Docker Compose"
-            sudo docker --version
-            sudo docker compose version
+      - name: Actualizar Deployment
+        run: |
+          IMAGE="568540495454.dkr.ecr.us-east-1.amazonaws.com/ecr-devops-1:${{ github.sha }}"
 
-            echo "Validando configuracion de Docker Compose"
-            sudo docker compose config -q
+          CONTAINER_NAME=$(kubectl get deployment student-depression \
+            -o jsonpath='{.spec.template.spec.containers[0].name}')
 
-            echo "Deteniendo servicios anteriores y eliminando contenedores huerfanos"
-            sudo docker compose down --remove-orphans --timeout 30
+          kubectl set image deployment/student-depression \
+            "$CONTAINER_NAME=$IMAGE"
 
-            echo "Construyendo e iniciando la aplicacion"
-            sudo docker compose up -d --build --remove-orphans
+      - name: Esperar despliegue
+        run: |
+          kubectl rollout status deployment/student-depression \
+            --timeout=300s
 
-            echo "Esperando disponibilidad de la API"
+      - name: Verificar recursos
+        run: |
+          echo "===== PODS ====="
+          kubectl get pods -o wide
 
-            for i in $(seq 1 12); do
-              if curl --fail --silent http://127.0.0.1:8000/ >/dev/null; then
-                echo "API disponible"
-                break
-              fi
+          echo "===== DEPLOYMENT ====="
+          kubectl get deployment student-depression
 
-              if [ "$i" -eq 12 ]; then
-                echo "ERROR: la API no responde"
-                sudo docker compose logs --tail=100
-                exit 1
-              fi
+          echo "===== SERVICE ====="
+          kubectl get service student-depression-service
 
-              sleep 5
-            done
-
-            echo "Verificando servicios desplegados"
-            sudo docker compose ps
-
-            echo "Ultimos registros de la aplicacion"
-            sudo docker compose logs --tail=50
-
-            END_TIME=$(date +%s)
-            DEPLOYMENT_DURATION=$((END_TIME - START_TIME))
-
-            echo "Tiempo total de despliegue: ${DEPLOYMENT_DURATION} segundos"
-
-            echo "Publicando tiempo de despliegue en CloudWatch"
-
-            aws cloudwatch put-metric-data \
-              --namespace "StudentDepression/CI-CD" \
-              --metric-name "DeploymentDuration" \
-              --value "$DEPLOYMENT_DURATION" \
-              --unit Seconds \
-              --region us-east-1
-
-            echo "Tiempo de despliegue publicado correctamente"
-            echo "Deploy terminado para la rama: $BRANCH"
+          echo "===== ENDPOINTS ====="
+          kubectl get endpoints student-depression-service

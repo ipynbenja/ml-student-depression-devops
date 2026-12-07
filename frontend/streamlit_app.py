@@ -29,7 +29,7 @@ st.set_page_config(
 st.title("Predicción de Depresión Estudiantil")
 
 st.caption(
-    f"Conectado a la API en: `{API_URL}`"
+    "Conectado a la API en: Amazon EKS versión 2"
 )
 
 # Estado de la API

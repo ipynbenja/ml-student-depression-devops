@@ -506,6 +506,129 @@ De esta manera, las decisiones de mantenimiento, corrección, optimización y ev
 
 ---
 
+# Despliegue en Amazon ECR y Amazon EKS
+
+## 1. Amazon ECR – Elastic Container Registry
+
+Amazon ECR almacena las imágenes Docker de la aplicación Student Depression para que Amazon EKS pueda utilizarlas durante el despliegue.
+
+### Configuración
+
+| Parámetro | Valor |
+|---|---|
+| Repositorio | `ecr-devops-1` |
+| Arquitectura | `linux/amd64` |
+| Imagen | `ecr-devops-1` |
+
+### Publicación de imágenes
+
+El pipeline de GitHub Actions construye y publica dos etiquetas:
+
+- `latest`: última imagen publicada.
+- `${GITHUB_SHA}`: versión asociada al commit de GitHub.
+
+La publicación utiliza Docker Buildx y Amazon ECR Login.
+
+**Consideraciones:**
+- La imagen debe ser compatible con la arquitectura de los nodos EKS.
+- El repositorio ECR debe existir previamente.
+- Las credenciales AWS deben tener permisos para autenticarse y publicar imágenes.
+- Se recomienda utilizar etiquetas SHA para identificar versiones y facilitar las reversiones.
+
+## 2. Amazon EKS – Elastic Kubernetes Service
+
+Amazon EKS administra los contenedores de la aplicación mediante Kubernetes.
+
+### Configuración del clúster
+
+| Parámetro | Valor |
+|---|---|
+| Clúster | `eks-devops-1` |
+| Kubernetes | `1.37` |
+| Modo de cómputo | EKS Auto Mode |
+| Deployment | `student-depression` |
+| Service | `student-depression-service` |
+| Tipo de Service | `LoadBalancer` |
+| Balanceador | Network Load Balancer (NLB) |
+
+### Aplicación desplegada
+
+El Deployment ejecuta la imagen almacenada en ECR y expone dos servicios:
+
+| Servicio | Puerto |
+|---|---:|
+| FastAPI | 8000 |
+| Streamlit | 8501 |
+
+El Service de Kubernetes utiliza un Network Load Balancer para permitir el acceso externo a ambos servicios.
+
+### Actualización del Deployment
+
+GitHub Actions actualiza automáticamente la imagen del Deployment cuando se incorpora código a `main` y las pruebas y análisis de seguridad finalizan correctamente.
+
+Comandos principales:
+
+**Configurar acceso al clúster:**
+
+```bash
+aws eks update-kubeconfig \
+  --region us-example-example \
+  --name eks-devops-1
+```
+
+**Actualizar la imagen:**
+
+```bash
+kubectl set image deployment/student-depression \
+  <nombre-contenedor>=DNS/ecr-devops-1:<GITHUB_SHA>
+```
+
+**Verificar el despliegue:**
+
+```bash
+kubectl rollout status deployment/student-depression \
+  --timeout=300s
+```
+
+### Comandos de administración
+
+```bash
+# Consultar nodos
+kubectl get nodes -o wide
+
+# Consultar Pods
+kubectl get pods -o wide
+
+# Consultar Deployment
+kubectl get deployment student-depression
+
+# Consultar Service y LoadBalancer
+kubectl get service student-depression-service
+
+# Consultar endpoints
+kubectl get endpoints student-depression-service
+
+# Consultar logs
+kubectl logs deployment/student-depression
+```
+
+## 3. Consideraciones importantes
+
+- **Arquitectura:** construir las imágenes para `linux/amd64`, compatible con los nodos configurados para la aplicación.
+- **Permisos IAM:** los nodos EKS deben poder descargar imágenes desde ECR. GitHub Actions necesita permisos para publicar imágenes y actualizar recursos del clúster.
+- **Credenciales:** AWS Academy utiliza credenciales temporales. Se deben actualizar `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y `AWS_SESSION_TOKEN` en GitHub cuando expiren.
+- **Despliegue:** únicamente se realiza desde la rama `main`, después de superar las pruebas y los análisis de seguridad.
+- **Disponibilidad:** el Service y el Network Load Balancer deben permanecer correctamente configurados para mantener el acceso externo.
+- **Versionamiento:** utilizar el SHA del commit como etiqueta de imagen permite identificar qué versión está ejecutándose y facilita una reversión.
+- **Persistencia:** las actualizaciones de la imagen no requieren crear nuevamente el clúster EKS ni el Service.
+
+## 4. Resultado
+
+Amazon ECR proporciona el almacenamiento centralizado de las imágenes Docker y Amazon EKS administra su ejecución mediante Kubernetes.
+
+La integración con GitHub Actions automatiza la publicación de nuevas imágenes y la actualización de la aplicación, permitiendo mantener un proceso de despliegue controlado y reproducible.
+
+---
 ### Garantía de Trazabilidad (Desarrollo a Producción)
 
 La trazabilidad del sistema se asegura mediante mecanismos integrados durante las distintas etapas del ciclo DevOps:

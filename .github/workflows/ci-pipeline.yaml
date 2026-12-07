@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - ci/eks-deploy
     paths-ignore:
       - "**/*.md"
 
@@ -199,13 +198,13 @@ jobs:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
           image: ml-student-depression:latest
-          args: --severity-threshold=high
+        args: --severity-threshold=high
 
   # DESPLIEGUE A EKS
   deploy:
     name: Deploy en Amazon EKS
     needs: [test, security]
-    if: github.event_name == 'push' && contains(fromJSON('["refs/heads/main","refs/heads/ci/eks-deploy"]'), github.ref)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     runs-on: ubuntu-latest
 

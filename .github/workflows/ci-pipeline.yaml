@@ -211,7 +211,7 @@ jobs:
       group: student-depression-eks-deploy
       cancel-in-progress: false
 
-    steps:
+    steps:  
       - name: Descargar repositorio
         uses: actions/checkout@v4
 

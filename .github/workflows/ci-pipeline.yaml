@@ -198,7 +198,7 @@ jobs:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
           image: ml-student-depression:latest
-        args: --severity-threshold=high
+          args: --severity-threshold=high
 
   # DESPLIEGUE A EKS
   deploy:

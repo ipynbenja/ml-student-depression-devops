@@ -1,0 +1,56 @@
+name: EKS Monitoring - CloudWatch
+
+on:
+  workflow_dispatch:
+
+  schedule:
+    - cron: '*/5 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  publish-eks-metrics:
+    name: Publicar métricas EKS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install boto3
+
+      - name: Configurar credenciales AWS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
+      - name: Configurar kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Conectar con EKS
+        run: |
+          aws eks update-kubeconfig \
+            --region us-east-1 \
+            --name eks-devops-1
+
+      - name: Consultar métricas de Kubernetes
+        run: |
+          echo "===== NODOS ====="
+          kubectl top nodes
+
+          echo "===== PODS ====="
+          kubectl top pods -A
+
+      - name: Publicar métricas en CloudWatch
+        run: python src/publish_eks_metrics.py

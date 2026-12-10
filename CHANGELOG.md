@@ -163,3 +163,22 @@ Todas las modificaciones notables de este proyecto serán documentadas en este a
 - Se actualizó el pipeline CI/CD para construir y publicar imágenes Docker en Amazon ECR y desplegar la aplicación en Amazon EKS.
 
 - Se eliminó la capacidad del pipeline CI/CD para realizar despliegues en el entorno EC2.
+
+## - 2026-12-10
+
+### Añadido
+- Se incorporó la publicación de métricas agregadas del clúster EKS y métricas agregadas de la aplicación para ser depslegadas en el Dashboard de Cloudwatch actual
+- Se documentaron los comandos para consultar los registros de los pods y del Deployment mediante Kubernetes.
+
+
+### Cambiado
+- Se actualizó la documentación de la arquitectura de despliegue, reemplazando las referencias al despliegue sobre AWS EC2 por la infraestructura basada en Amazon ECR y Amazon EKS.
+- Se actualizó la estructura del proyecto para incorporar el workflow secundario `monitoring_eks.yaml` y el script `src/publish_eks_metrics.py`.
+- Se reorganizó la documentación de monitoreo y observabilidad para reflejar la utilización de métricas personalizadas de Kubernetes en AWS CloudWatch.
+- Se actualizaron las instrucciones de administración del clúster y consulta de registros mediante `kubectl`.
+- Se eliminaron de la documentación las referencias al monitoreo de infraestructura mediante CloudWatch Agent en EC2.
+- Se retiró `HealthCheckAvailability` de la documentación de métricas personalizadas, al no formar parte de la implementación actual.
+- Se eliminaron las referencias a la centralización de logs de Docker en el grupo `/student-depression/ec2/application`.
+
+### Corregido
+- Se corrigieron detalles en la documentación sobre versiones pasadas que no habían sido atendidos oportunamente.

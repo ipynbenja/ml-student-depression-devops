@@ -2,9 +2,8 @@ name: EKS Monitoring - CloudWatch
 
 on:
   workflow_dispatch:
-
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/15 * * * *'
 
 permissions:
   contents: read

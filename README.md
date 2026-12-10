@@ -12,7 +12,7 @@
 
 ## Descripción del microservicio
 
-Este microservicio corresponde a un modelo de Machine Learning desarrollado en una aisgnatura anterior, orientado a la detección de indicadores de depresión en estudiantes de educación superior. En esta primera fase del ciclo DevOps, se ha configurado la infraestructura base de control de versiones, flujos de trabajo colaborativos y un pipeline automatizado mediante GitHub Actions.
+Este microservicio corresponde a un modelo de Machine Learning desarrollado en una asignatura anterior, orientado a la detección de indicadores de depresión en estudiantes de educación superior. Actualmente, el proyecto cuenta con un flujo completo de MLOps / DevOps que abarca control de versiones colaborativo, integración continua, análisis de calidad y seguridad, despliegue automatizado en AWS (ECR y EKS) y observabilidad mediante CloudWatch.
 
 ---
 
@@ -22,7 +22,7 @@ Para este microservicio hemos elegido **Trunk-Based Development (TBD)** debido a
 
 - En modelos de Machine Learning y APIs, integrar cambios pequeños constantemente permite validar que el modelo, las dependencias y la API sigan funcionando sin romper el sistema.
 - Optamos por el uso de ramas de corta duración, y así integramos cambios de forma fluida hacia la rama principal (main) sin sufrir colisiones de código masivas.
-- TBD en futuras versiones también complementará directamente el flujo de Integración Continua (CI), ejecutando pruebas automáticas en cada **Pull Request** antes de fusionar.
+- TBD complementa directamente el flujo de Integración Continua (CI), ejecutando pruebas automáticas en cada **Pull Request** antes de fusionar.
 
 ---
 
@@ -40,6 +40,8 @@ Adoptamos el estándar **Conventional Commits** para garantizar la trazabilidad 
 
 -`ci:` Cambios en la configuración de GitHub Actions (ej. `ci: agregar paso de pytest`). 
 
+-`test:` Referente a pruebas de despliegue, funcionalidad o del proyecto en sí.
+
 -`refactor:` Refactorización de código sin alterar la funcionalidad previa.
 
 En los casos de uso, se preferirá el uso de descripciones **en inglés** para los commits.
@@ -48,7 +50,7 @@ En los casos de uso, se preferirá el uso de descripciones **en inglés** para l
 
 Bajo la estrategia TBD (Trunk-Based Development), se trabajará con ramas temporales que posteriormente serán integradas (merge) al flujo main y eliminadas tras su uso.
 
-Desde la última actualización de este documento (04-09-2026), el equipo ha llegado a un consenso y desde ahora se adopta formalmente la convención `caracteristica/descripcion-corta` para nombrar a estas ramas temporales (ej. `feature/app-web`). Se utilizan únicamente caracteres en minúscula, símbolos '/' y '-'.
+Desde la actualización de este documento con fecha 04-09-2026, el equipo ha llegado a un consenso y desde ahora se adopta formalmente la convención `caracteristica/descripcion-corta` para nombrar a estas ramas temporales (ej. `feature/app-web`). Se utilizan únicamente caracteres en minúscula, símbolos '/' y '-'.
 
 ### Documentación
 
@@ -89,7 +91,6 @@ La API permite:
 * Streamlit
 * Pytest
 * Docker
-* Streamlit
 ---
 
 ## Estructura del proyecto
@@ -97,8 +98,10 @@ La API permite:
 ```text
 ml-student-depression-devops
 │
-├── .github/workflows/
-│   └── ci-pipeline.yaml
+├── .github/
+│   └── workflows/
+│       ├── ci-pipeline.yaml
+│       └── monitoring_eks.yaml
 │
 ├── api/
 │   └── main.py
@@ -111,7 +114,8 @@ ml-student-depression-devops
 │
 ├── src/
 │   ├── model_utils.py
-│   └── carga_csv.py
+│   ├── carga_csv.py
+│   └── publish_eks_metrics.py
 │
 ├── models/
 │   ├── random_forest_model.pkl
@@ -130,6 +134,12 @@ ml-student-depression-devops
 ├── requirements.txt
 └── sonar-project.properties
 ```
+
+**Archivos relevantes para DevOps:**
+
+- `ci-pipeline.yaml`: define el pipeline principal de integración continua, análisis de seguridad y despliegue.
+- `monitoring_eks.yaml`: automatiza la consulta de métricas de Kubernetes y su publicación en AWS CloudWatch.
+- `publish_eks_metrics.py`: obtiene métricas de consumo de recursos mediante `kubectl top`, las procesa y publica métricas personalizadas en CloudWatch.
 
 ---
 
@@ -368,85 +378,138 @@ Response JSON
 
 ---
 
-
-
 ## Pipeline de CI/CD, Monitoreo y Trazabilidad
 
-Para automatizar la integración, validación y despliegue de la aplicación, el proyecto cuenta con un flujo de Integración Continua y Despliegue Continuo (CI/CD) orquestado mediante **GitHub Actions**. Este flujo integra herramientas de calidad de código, análisis de seguridad y monitoreo de infraestructura, permitiendo validar los cambios antes de su publicación y observar el comportamiento de la aplicación en producción.
+El proyecto utiliza **GitHub Actions** para automatizar la integración, validación y despliegue de la aplicación. La solución incorpora herramientas de calidad de código, análisis de seguridad, almacenamiento de imágenes Docker y despliegue sobre Amazon EKS.
 
 ### Arquitectura del Pipeline (`Student Depression CI/CD`)
 
-El pipeline se encuentra definido en `.github/workflows/ci-pipeline.yaml` y se ejecuta automáticamente ante los eventos configurados para el repositorio. Consta de tres etapas principales:
+El pipeline principal se encuentra definido en `.github/workflows/ci-pipeline.yaml` y contempla las siguientes etapas:
 
 **1. Pruebas y Calidad (`test`):**
 
-- Configura el entorno de ejecución utilizando **Python 3.12** y optimiza la instalación de dependencias mediante caché de Pip.
-- Ejecuta pruebas automatizadas con **Pytest**, generando reportes de cobertura mediante `pytest-cov` en formatos XML, HTML y consola.
-- Publica la métrica de cobertura de pruebas (`TestCoverage`) en **AWS CloudWatch**, permitiendo realizar seguimiento de la evolución de la calidad del código.
-- Ejecuta un análisis estático mediante **SonarCloud**, identificando problemas de calidad, vulnerabilidades, malas prácticas y/o deuda técnica.
-- La ejecución de las validaciones críticas permite impedir que los cambios continúen hacia el despliegue cuando se detectan fallas.
+- Configura el entorno de ejecución utilizando Python 3.12.
+- Ejecuta pruebas automatizadas mediante **Pytest**.
+- Genera reportes de cobertura mediante `pytest-cov`.
+- Publica la métrica personalizada `TestCoverage` en AWS CloudWatch.
+- Ejecuta análisis estático mediante **SonarCloud**, permitiendo identificar problemas de calidad, vulnerabilidades y deuda técnica.
 
 **2. Escaneo de Seguridad y Dependencias (`security`):**
 
-- Se ejecuta en paralelo con la etapa de pruebas.
-- Utiliza **Snyk Open Source** para analizar las dependencias de Python e identificar vulnerabilidades conocidas.
-- Aplica umbrales de severidad diferenciados para vulnerabilidades críticas y altas, permitiendo establecer distintos niveles de exigencia para la continuidad del pipeline.
-- Construye la imagen Docker de la aplicación y ejecuta un análisis mediante **Snyk Container**, identificando vulnerabilidades presentes en la imagen y sus dependencias del sistema.
-- Los hallazgos críticos interrumpen el flujo de ejecución, mientras que los controles no críticos pueden flexibilizarse mediante la variable de repositorio `ALLOW_NONCRITICAL_FAILURES`.
+- Utiliza **Snyk Open Source** para analizar las dependencias del proyecto.
+- Aplica umbrales de severidad para controlar la continuidad del pipeline.
+- Construye la imagen Docker de la aplicación y ejecuta análisis mediante **Snyk Container**.
+- Los hallazgos que superan los umbrales establecidos pueden interrumpir el proceso de integración.
 
-**3. Despliegue Continuo Automatizado a AWS EC2 (`deploy`):**
+**3. Publicación y Despliegue en AWS (`deploy`):**
 
-- Se ejecuta únicamente cuando los jobs de pruebas y seguridad finalizan correctamente y el evento corresponde a un `push` a la rama `main`.
-- Utiliza conexiones seguras mediante SSH (`appleboy/ssh-action`) para conectarse a una instancia de **AWS EC2**.
-- Actualiza el código fuente del repositorio en la instancia de destino.
-- Valida la configuración y levanta los servicios utilizando **Docker Compose**.
-- Ejecuta una verificación automatizada de salud mediante peticiones `curl` al endpoint principal de la API (`GET /`).
-- Si la API no responde dentro del período de verificación, se recopilan los registros del contenedor y se interrumpe el proceso para detectar el problema, evitando considerar exitoso un despliegue que no se encuentra operativo.
-- Publica la duración del despliegue (`DeploymentDuration`) en AWS CloudWatch para mantener un registro de los tiempos de despliegue.
+- Se ejecuta cuando las validaciones requeridas finalizan correctamente y se cumplen las condiciones de despliegue configuradas.
+- Construye la imagen Docker utilizando Docker Buildx.
+- Publica la imagen en **Amazon Elastic Container Registry (ECR)**.
+- Utiliza la etiqueta `latest` y una etiqueta asociada al SHA del commit para identificar las versiones.
+- Actualiza el Deployment de Kubernetes en **Amazon Elastic Kubernetes Service (EKS)** para utilizar la nueva imagen.
+- Verifica el resultado de la actualización del Deployment mediante las herramientas de Kubernetes.
+
+La infraestructura utiliza EKS Auto Mode para administrar los recursos de cómputo del clúster.
+
+### Monitoreo posterior al pipeline
+
+El monitoreo de Kubernetes se encuentra definido en `.github/workflows/monitoring_eks.yaml`.
+
+Este workflow permite ejecutar la recopilación de métricas de EKS de forma manual y, mediante el evento `workflow_run`, después de finalizar exitosamente el pipeline principal, cuando dicha integración está habilitada.
+
+De esta manera, el monitoreo puede ejecutarse asociado a una integración y despliegue exitosos, evitando registrar una nueva medición como resultado de un proceso que haya finalizado con errores.
 
 ---
 
 ### Monitoreo y Observabilidad con AWS CloudWatch
 
-Para supervisar el comportamiento de la aplicación desplegada, se utiliza **AWS CloudWatch** como plataforma centralizada de monitoreo. La integración contempla métricas de infraestructura, registros de ejecución y métricas personalizadas generadas durante el pipeline CI/CD.
+El proyecto utiliza **Amazon CloudWatch** para visualizar métricas de desempeño del pipeline CI/CD y del entorno de ejecución de la aplicación desplegada en Amazon EKS.
 
-**1. Monitoreo de infraestructura mediante CloudWatch Agent**
+La implementación combina métricas personalizadas generadas durante el pipeline y métricas obtenidas directamente desde Kubernetes.
 
-Se instaló y configuró **Amazon CloudWatch Agent** en la instancia EC2 para recopilar métricas del servidor en intervalos de 60 segundos, permitiendo observar:
+**1. Monitoreo de recursos de Kubernetes**
 
-- **CPU:** utilización del procesador (esta métrica ya está disponible por defecto).
-- **Memoria:** porcentaje de memoria utilizada.
-- **Disco:** utilización del espacio disponible en los sistemas de archivos configurados.
+Se utiliza `kubectl top` para consultar el consumo actual de recursos del clúster y sus pods:
 
-Estas métricas permiten identificar posibles cuellos de botella y evaluar si los recursos asignados a la instancia son suficientes para mantener la aplicación operativa.
+- **Nodos:** permite obtener el consumo de CPU y memoria de los nodos que forman parte del clúster EKS.
+- **Pods:** permite obtener el consumo de CPU y memoria de los contenedores ejecutados en Kubernetes.
 
-**2. Centralización de registros de la aplicación**
+Estas mediciones son procesadas mediante un script Python que utiliza `boto3` para publicar métricas personalizadas en AWS CloudWatch.
 
-Se configuró CloudWatch Agent para recopilar los registros generados por Docker mediante sus archivos de log en formato JSON.
+**2. Métricas personalizadas de EKS**
 
-Los registros se envían al siguiente grupo de CloudWatch Logs:
+El script responsable de esta integración se encuentra en `src/publish_eks_metrics.py`.
 
-`/student-depression/ec2/application`
+Las métricas se publican en el namespace `StudentDepression/EKS` y se organizan de la siguiente manera:
 
-La centralización permite consultar los registros HTTP generados por la aplicación, revisar respuestas y errores de ejecución y disponer de información para investigar comportamientos anómalos sin depender exclusivamente del acceso directo a la instancia EC2.
+| Métrica | Descripción | Unidad de medida |
+| :--- | :--- | :--- |
+| `ClusterNodeCPUUtilization` | Promedio de utilización de CPU entre los nodos del clúster. | Porcentaje (%) |
+| `ClusterNodeMemoryUtilization` | Promedio de utilización de memoria entre los nodos del clúster. | Porcentaje (%) |
+| `ApplicationCPUUsage` | Consumo total de CPU de los pods pertenecientes a la aplicación Student Depression. | Milicores (m) |
+| `ApplicationMemoryUsage` | Consumo total de memoria de los pods pertenecientes a la aplicación Student Depression. | Bytes |
+
+Las métricas agregadas utilizan dimensiones estables asociadas al clúster y a la aplicación, evitando depender de los nombres individuales de los nodos y pods, los cuales pueden cambiar durante la administración de recursos de Kubernetes.
 
 **3. Métricas personalizadas del pipeline CI/CD**
 
-Además de las métricas de infraestructura, se implementaron métricas personalizadas en CloudWatch mediante AWS CLI y la integración con la instancia EC2.
+El pipeline principal también publica indicadores de desempeño y calidad en CloudWatch:
 
 | Métrica | Descripción | Utilidad |
 | :--- | :--- | :--- |
-| `TestCoverage` | Porcentaje de cobertura obtenido mediante Pytest. | Evaluar la evolución de la cobertura de pruebas y detectar posibles retrocesos en la validación del código. |
-| `DeploymentDuration` | Tiempo requerido para completar el despliegue. | Identificar variaciones en los tiempos de publicación y posibles problemas en el proceso de despliegue. |
-| `HealthCheckAvailability` | Disponibilidad registrada mediante verificaciones de salud de la aplicación. | Observar si la API responde correctamente y detectar interrupciones del servicio. |
+| `TestCoverage` | Porcentaje de cobertura obtenido mediante Pytest. | Evaluar la cobertura de las pruebas automatizadas y detectar posibles retrocesos. |
+| `DeploymentDuration` | Tiempo requerido para completar el despliegue. | Identificar variaciones en los tiempos de publicación y oportunidades de optimización. |
 
 **4. Dashboard de monitoreo**
 
-Las métricas recopiladas se organizan en un dashboard personalizado de CloudWatch denominado `Dashboard_Servidor_DevOps`.
+Las métricas se organizan en un dashboard personalizado de AWS CloudWatch denominado `Dashboard_Servidor_DevOps`.
 
-Este dashboard permite visualizar en un mismo espacio las métricas de infraestructura y los indicadores asociados al pipeline CI/CD, facilitando el seguimiento del estado general del servidor y del proceso de despliegue.
+El dashboard permite visualizar indicadores del pipeline CI/CD y del entorno EKS:
 
-La combinación de métricas y registros permite complementar la información cuantitativa con evidencia de ejecución, facilitando la investigación de incidentes y la identificación de tendencias.
+- Cobertura de pruebas automatizadas.
+- Duración del despliegue.
+- Utilización promedio de CPU del clúster.
+- Utilización promedio de memoria del clúster.
+- Consumo de CPU de la aplicación.
+- Consumo de memoria de la aplicación.
+- Alertas Cloudwatch configuradas para cobertura de pruebas (>=80%) y uso de CPU (<=75%).
+
+Los gráficos temporales permiten observar variaciones en el consumo de recursos y comparar el comportamiento del clúster y de la aplicación entre distintas ejecuciones del monitoreo.
+
+La combinación de estas métricas facilita la evaluación del desempeño de la infraestructura y la calidad del proceso de entrega continua.
+
+**5. Consulta de registros de Kubernetes**
+
+Los registros de ejecución de la aplicación se pueden consultar directamente desde Kubernetes mediante `kubectl logs`.
+
+Comando para visualizar los registros del Deployment:
+
+```bash
+kubectl logs deployment/student-depression
+```
+
+Para seguir los registros en tiempo real:
+
+```bash
+kubectl logs -f deployment/student-depression
+```
+
+Para consultar los registros de un pod específico:
+
+```bash
+kubectl logs <nombre-del-pod>
+```
+
+Primero se pueden identificar los pods disponibles mediante:
+
+```bash
+kubectl get pods -o wide
+```
+
+Estos registros permiten revisar mensajes de inicio, solicitudes recibidas, respuestas HTTP y errores generados durante la ejecución de la aplicación.
+
+La consulta de logs complementa las métricas de CloudWatch, proporcionando información adicional para investigar eventos y diagnosticar comportamientos anómalos.
 
 ---
 
@@ -488,21 +551,21 @@ La variable `ALLOW_NONCRITICAL_FAILURES` permite flexibilizar determinados contr
 
 ### Impacto en la Toma de Decisiones y Mejora Continua
 
-La integración de herramientas de monitoreo, métricas y seguridad permite transformar los resultados de ejecución del pipeline y el comportamiento de la infraestructura en información útil para la toma de decisiones.
+La integración de herramientas de monitoreo, métricas y seguridad permite transformar los resultados del pipeline y el comportamiento de la infraestructura en información útil para la toma de decisiones técnicas.
 
 | Información recopilada | Decisión que permite fundamentar | Impacto en la mejora continua |
 | :--- | :--- | :--- |
-| Cobertura de pruebas (`TestCoverage`) | Identificar componentes con baja cobertura y priorizar la creación de pruebas adicionales. | Mejorar progresivamente la capacidad de detección de errores. |
+| Cobertura de pruebas (`TestCoverage`) | Identificar componentes con baja cobertura y priorizar nuevas pruebas. | Mejorar la capacidad de detección de errores. |
 | Análisis de SonarCloud | Priorizar correcciones de calidad, vulnerabilidades y deuda técnica. | Mantener un código más mantenible y confiable. |
-| Reportes de Snyk | Determinar qué dependencias o componentes requieren actualización o corrección prioritaria. | Reducir la exposición a vulnerabilidades conocidas. |
-| CPU, memoria y disco | Evaluar si la infraestructura dispone de recursos suficientes. | Anticipar problemas de capacidad y optimizar los recursos utilizados. |
-| Registros de CloudWatch Logs | Investigar errores y comportamientos anómalos a partir de los registros de ejecución. | Facilitar el diagnóstico y reducir el tiempo de identificación de incidentes. |
+| Reportes de Snyk | Determinar qué dependencias o componentes requieren actualización. | Reducir la exposición a vulnerabilidades conocidas. |
+| CPU y memoria del clúster EKS | Evaluar el nivel de utilización de los recursos de cómputo. | Identificar posibles problemas de capacidad y consumo. |
+| CPU y memoria de la aplicación | Observar el consumo de recursos de los pods de Student Depression. | Evaluar el comportamiento de la aplicación y detectar variaciones de consumo. |
+| Registros de Kubernetes | Investigar errores y comportamientos anómalos durante la ejecución. | Facilitar el diagnóstico de incidentes. |
 | Duración del despliegue (`DeploymentDuration`) | Detectar aumentos en el tiempo requerido para publicar nuevas versiones. | Identificar oportunidades de optimización del pipeline. |
-| Disponibilidad (`HealthCheckAvailability`) | Evaluar la continuidad del servicio y detectar interrupciones. | Mejorar la estabilidad y confiabilidad de la aplicación. |
 
-En conjunto, estas herramientas permiten establecer un ciclo de retroalimentación continua: las pruebas y los análisis de seguridad validan los cambios antes de su publicación, mientras que CloudWatch permite observar el comportamiento de la aplicación y la infraestructura después del despliegue.
+En conjunto, estas herramientas permiten establecer un ciclo de retroalimentación continua: las pruebas y los análisis de seguridad validan los cambios antes de su publicación, mientras que las métricas de CloudWatch y los registros de Kubernetes permiten observar el comportamiento de la aplicación desplegada.
 
-De esta manera, las decisiones de mantenimiento, corrección, optimización y evolución del sistema se fundamentan en resultados medibles y registros de ejecución, en lugar de depender exclusivamente de observaciones manuales.
+De esta manera, las decisiones de mantenimiento, corrección y optimización se fundamentan en resultados medibles y registros de ejecución.
 
 ---
 
@@ -572,7 +635,7 @@ Comandos principales:
 
 ```bash
 aws eks update-kubeconfig \
-  --region us-example-example \
+  --region <AWS_REGION> \
   --name eks-devops-1
 ```
 
@@ -638,8 +701,10 @@ La trazabilidad del sistema se asegura mediante mecanismos integrados durante la
 | Control de versiones | Historial de cambios asociado a ramas temporales y commits convencionales. | Git, Trunk-Based Development, Conventional Commits |
 | Calidad de código | Reportes de pruebas, cobertura y análisis estático. | Pytest, SonarCloud, GitHub Actions |
 | Seguridad | Resultados de análisis de vulnerabilidades en dependencias e imágenes Docker. | Snyk Open Source, Snyk Container |
-| Despliegue cloud | Registro de la ejecución del despliegue y verificación de salud posterior. | AWS EC2, Docker Compose, SSH Actions |
-| Monitoreo | Registro de métricas de infraestructura, métricas personalizadas y logs de aplicación. | AWS CloudWatch, CloudWatch Agent |
+| Publicación de imágenes | Registro de imágenes Docker versionadas mediante etiquetas asociadas a commits. | Amazon ECR, Docker Buildx |
+| Despliegue cloud | Actualización del Deployment y verificación del estado de los recursos de Kubernetes. | Amazon EKS, Kubernetes, GitHub Actions |
+| Monitoreo | Registro de métricas de infraestructura y métricas personalizadas del pipeline y la aplicación. | Amazon CloudWatch, Boto3, kubectl |
+| Logging | Consulta de registros de ejecución de los pods de la aplicación. | Kubernetes, kubectl logs |
 | Cumplimiento | Restricción de permisos administrativos y políticas de protección de la rama principal. | GitHub Repository Settings, Branch Protection Rules |
 
 Esta integración permite mantener una relación entre los cambios realizados en el código, las validaciones ejecutadas, los resultados de seguridad y el comportamiento de la aplicación desplegada.

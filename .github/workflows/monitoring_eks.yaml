@@ -2,8 +2,13 @@ name: EKS Monitoring - CloudWatch
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '7,22,37,52 * * * *'
+
+  workflow_run:
+    workflows: ["Student Depression CI/CD"]
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -11,6 +16,7 @@ permissions:
 jobs:
   publish-eks-metrics:
     name: Publicar métricas EKS
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
 
     steps:
